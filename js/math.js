@@ -76,6 +76,38 @@
     return div.querySelector('math');
   }
 
+  const MATHML_NS = 'http://www.w3.org/1998/Math/MathML';
+
+  // KaTeX 把 \ （控制空格，实为 U+00A0）等渲染成“纯空白 <mtext>”，微软 MML2OMML.XSL
+  // 对它不产出任何节点，导致整条公式的 OMML 变空串，cleanOmml 取 documentElement 时
+  // 抛 “not of type Node”；<mspace>（\quad/\qquad）则会被该 XSLT 整个丢弃。
+  // 处理：① 任何纯空白 mtext 统一换成 U+2005（四点空格，XSLT 认、Word 有字形）；
+  //       ② <mspace> 按 width 折算成 N 个 U+2005 的 mtext；负宽/无宽直接删掉。
+  function normalizeWhitespaceMtext(mathEl) {
+    const doc = mathEl.ownerDocument;
+    const pick = (tag) => {
+      const list = mathEl.getElementsByTagNameNS(MATHML_NS, tag);
+      const arr = [];
+      for (let i = 0; i < list.length; i++) arr.push(list[i]);
+      return arr;
+    };
+    for (const el of pick('mtext')) {
+      if (!/\S/.test(el.textContent || '')) el.textContent = '\u2005';
+    }
+    for (const sp of pick('mspace')) {
+      const w = sp.getAttribute('width') || '';
+      const em = /^([\d.]+)em$/.exec(w);
+      const n = em ? Math.max(0, Math.min(8, Math.round(parseFloat(em[1]) / 0.25))) : 0;
+      if (n <= 0) {
+        sp.parentNode.removeChild(sp);
+      } else {
+        const mt = doc.createElementNS(MATHML_NS, 'mtext');
+        mt.textContent = '\u2005'.repeat(n);
+        sp.parentNode.replaceChild(mt, sp);
+      }
+    }
+  }
+
   function texToMathmlElement(tex, display) {
     const katex = global.katex;
     if (!katex) throw new Error('KaTeX 未加载');
@@ -86,6 +118,7 @@
     // 退化成红字裸文本。这里自动用相反模式重试一次，优先救活公式。
     if (!mathEl && !display) mathEl = renderMathml(tex, true);
     if (!mathEl) throw new Error('KaTeX 未产出 <math> 元素: ' + tex);
+    normalizeWhitespaceMtext(mathEl);
     return mathEl;
   }
 
@@ -133,9 +166,28 @@
     }
   }
 
+  // KaTeX 的 \!（负细空格）以及 \max / \operatorname 等函数名，经 MathML 会在 OMML
+  // 文本里留下 U+2063（INVISIBLE SEPARATOR）、U+2061（FUNCTION APPLICATION）这类
+  // “不可见格式字符”。Word 的 Cambria Math 没有这些字形，会画成虚线豆腐块方框。
+  // 序列化前统一剔掉（只删不可见控制符，保留 U+2009 细空格等正常空白）。
+  const INVISIBLE_CHARS = /[\u200B-\u200F\u2060-\u2064\uFEFF]/g;
+  function stripInvisibleChars(doc) {
+    const list = doc.getElementsByTagNameNS(MATH_NS, 't');
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i].firstChild;
+      if (node && typeof node.nodeValue === 'string') {
+        node.nodeValue = node.nodeValue.replace(INVISIBLE_CHARS, '');
+      }
+    }
+  }
+
   function cleanOmml(omml) {
     const doc = new DOMParser().parseFromString(String(omml), 'application/xml');
+    if (!doc.documentElement) {
+      throw new Error('OMML 生成失败（XSLT 输出为空，公式可能含不受支持的构造）');
+    }
     restructureNary(doc);
+    stripInvisibleChars(doc);
     return new XMLSerializer().serializeToString(doc.documentElement);
   }
 
