@@ -65,17 +65,96 @@
     };
   }
 
-  // 把 LaTeX 原生定界符统一成 $ 风格（规避 marked 把 \( 当转义、且 pandoc/浏览器对原生定界符支持不一致的问题）
+  // 整篇被 ```markdown 围栏包住（AI 很爱这么干）：直接剥掉外壳，否则整篇会变成一个代码块
+  function unwrapDocFence(text) {
+    const t = String(text || '');
+    const m = /^﻿?[ \t]*(`{3,}|~{3,})[ \t]*(markdown|md|mdx)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*\1[ \t]*\s*$/.exec(t);
+    if (!m) return t;
+    // 只有一个围栏时才剥（避免误伤正文中真正的代码块）
+    const fenceCount = (t.match(/^[ \t]*(?:`{3,}|~{3,})/gm) || []).length;
+    if (fenceCount > 2) return t;
+    return m[3];
+  }
+
+  // ```math / ```latex / ```tex 围栏 -> $$ … $$ 块
+  function convertMathFences(text) {
+    const lines = String(text || '').split('\n');
+    const out = [];
+    let inMath = false;
+    let buf = [];
+    for (const line of lines) {
+      if (!inMath) {
+        const m = /^[ \t]*(`{3,}|~{3,})[ \t]*(math|latex|tex|equation)[ \t]*$/i.exec(line);
+        if (m) {
+          inMath = true;
+          buf = [];
+          continue;
+        }
+        out.push(line);
+        continue;
+      }
+      if (/^[ \t]*(`{3,}|~{3,})[ \t]*$/.test(line)) {
+        out.push('$$');
+        out.push(buf.join('\n'));
+        out.push('$$');
+        out.push('');
+        inMath = false;
+        continue;
+      }
+      buf.push(line);
+    }
+    if (inMath) {
+      out.push('$$');
+      out.push(buf.join('\n'));
+      out.push('$$');
+    }
+    return out.join('\n');
+  }
+
+  // $$ 没闭合（AI 输出被截断）：在文末补一个
+  function closeUnclosedMath(text) {
+    let count = 0;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === '\\') {
+        i++;
+        continue;
+      }
+      if (text[i] === '$' && text[i + 1] === '$') {
+        count++;
+        i++;
+      }
+    }
+    if (count % 2 === 1) return text.replace(/\s*$/, '') + '\n$$\n';
+    return text;
+  }
+
+  // 丢掉正文里孤立的「只有反斜杠」的行（AI 输出被破坏后常残留 \begin\ 之类的碎片），
+  // 公式块（$$ … $$）内部的行不动，交给 latex-repair 处理。
+  function stripStrayBackslashLines(text) {
+    const lines = text.split('\n');
+    const out = [];
+    let inMath = false;
+    for (const line of lines) {
+      const fences = (line.match(/\$\$/g) || []).length;
+      if (fences % 2 === 1) inMath = !inMath;
+      if (!inMath && fences === 0 && /^[ \t]*\\+[ \t]*$/.test(line)) continue;
+      out.push(line);
+    }
+    return out.join('\n');
+  }
+
+  // Markdown 预处理：把 AI 常见的「外层包裹 / 异形定界符 / 截断」统一成 $ 风格
   function normalizeMathDelimiters(md) {
-    const p = protectCode(String(md || ''));
-    const fixed = p.text
+    const pre = convertMathFences(unwrapDocFence(String(md || '')));
+    const p = protectCode(pre);
+    const fixed = stripStrayBackslashLines(p.text)
       .replace(/\\\[([\s\S]+?)\\\]/g, function (_, g) {
         return '\n\n$$' + g + '$$\n\n';
       })
       .replace(/\\\(([\s\S]+?)\\\)/g, function (_, g) {
         return '$' + g + '$';
       });
-    return p.restore(fixed);
+    return p.restore(closeUnclosedMath(fixed));
   }
 
   // 找 needle 在 src 中「不在行内代码段内」的下一个位置；找不到返回 -1。
@@ -119,11 +198,17 @@
       return i < 0 ? undefined : i;
     },
     tokenizer: function (src) {
-      const m = /^\$([^$\s](?:[^$\n]*?[^$\s])?)\$/.exec(src);
-      if (m && m[1].indexOf('`') < 0) {
-        return { type: 'mathInline', raw: m[0], text: m[1].trim(), display: false };
+      // 允许 $ 公式 $ 内侧带空格（AI 很爱写成 "$ \alpha_{abs} $"）；内容为空 / 含反引号的不算公式
+      const m = /^\$([^$\n]*)\$/.exec(src);
+      if (!m) return undefined;
+      const inner = m[1];
+      if (!inner.trim() || inner.indexOf('`') >= 0) return undefined;
+      // 货币 / 普通短语（$100 and $200）不能当公式，否则会被静默渲染成斜体乱码
+      const R = globalThis.MD2LATEX;
+      if (R && typeof R.looksLikeMath === 'function' && !R.looksLikeMath(inner)) {
+        return undefined;
       }
-      return undefined;
+      return { type: 'mathInline', raw: m[0], text: inner.trim(), display: false };
     },
     renderer: function () {
       return '';
@@ -423,11 +508,13 @@
    * @param {string} markdown
    * @param {Object} [options]
    * @param {string} [options.tableStyle] 'grid'（普通表格，默认）或 'three-line'（三线表）
+   * @param {boolean} [options.repairMath] 是否启用公式容错修复（默认 true）
    * @returns {Uint8Array}
    */
   function convertToDocx(markdown, options) {
     const tableStyle =
       options && options.tableStyle === 'three-line' ? 'three-line' : 'grid';
+    const repair = !options || options.repairMath !== false;
     const M = getMarked();
     if (!M || typeof M.lexer !== 'function') {
       throw new Error('marked 未加载，请先引入 vendor/marked.min.js');
@@ -435,6 +522,12 @@
     const Builder = getBuilder();
     hyperlinks = [];
     linkMap.clear();
+
+    const math = globalThis.MD2MATH;
+    if (math && typeof math.setRepair === 'function') {
+      math.setRepair(repair);
+      if (typeof math.resetReport === 'function') math.resetReport();
+    }
 
     const normalized = normalizeMathDelimiters(markdown || '');
     ensureMarkedMath(M);
@@ -448,7 +541,61 @@
     return Builder.buildDocx(bodyXml, hyperlinks);
   }
 
-  const API = { convertToDocx, escapeXML, normalizeMathDelimiters, ensureMarkedMath };
+  // 递归收集 token 树里的所有公式（供 math.js 预渲染用）
+  function collectMathTokens(tokens, out) {
+    for (const t of tokens || []) {
+      if (!t) continue;
+      if (t.type === 'mathInline' || t.type === 'mathBlock') {
+        out.push({ tex: (t.text || '').trim(), display: t.type === 'mathBlock' });
+      }
+      if (t.tokens) collectMathTokens(t.tokens, out);
+      if (t.items) for (const it of t.items) collectMathTokens(it.tokens, out);
+      if (t.header) for (const c of t.header) collectMathTokens(c && c.tokens, out);
+      if (t.rows) for (const row of t.rows) for (const c of row) collectMathTokens(c && c.tokens, out);
+    }
+    return out;
+  }
+
+  /** 取出 Markdown 里全部公式（已按 converter 的规则归一化定界符） */
+  function collectMath(markdown) {
+    const M = getMarked();
+    if (!M || typeof M.lexer !== 'function') return [];
+    ensureMarkedMath(M);
+    return collectMathTokens(M.lexer(normalizeMathDelimiters(markdown || '')), []);
+  }
+
+  /**
+   * 异步版转换：先让公式引擎把全文公式渲染好（JS XSLT 引擎是异步的），再走同步主流程。
+   * @returns {Promise<Uint8Array>}
+   */
+  async function convertToDocxAsync(markdown, options) {
+    const math = globalThis.MD2MATH;
+    if (math && typeof math.prewarm === 'function') {
+      // ★ 必须先把修复开关设成与本次转换一致，再预渲染：
+      //   预渲染用的就是此刻的开关，convertToDocx 里再设一次不会清缓存（值没变）。
+      if (typeof math.setRepair === 'function') {
+        math.setRepair(!options || options.repairMath !== false);
+      }
+      await math.prewarm(collectMath(markdown));
+    }
+    return convertToDocx(markdown, options);
+  }
+
+  // 取最近一次转换的公式体检报告（依赖 math.js）
+  function getMathReport() {
+    const math = globalThis.MD2MATH;
+    return math && typeof math.getReport === 'function' ? math.getReport() : [];
+  }
+
+  const API = {
+    convertToDocx,
+    convertToDocxAsync,
+    collectMath,
+    escapeXML,
+    normalizeMathDelimiters,
+    ensureMarkedMath,
+    getMathReport,
+  };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else global.MD2DOCX = API;
 })(typeof self !== 'undefined' ? self : this);

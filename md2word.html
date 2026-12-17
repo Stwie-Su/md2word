@@ -55,7 +55,12 @@
                 复制提示词
               </button>
             </div>
-            <p class="prompt-text" id="prompt-text">请用标准 Markdown 输出：行内公式用 $...$，独立公式用 $$...$$，表格用 Markdown 管道语法；公式用 LaTeX，禁止 \(...\) 和 \[...\]；表格前后各空一行。</p>
+            <p class="prompt-text" id="prompt-text">请用标准 Markdown 输出整篇内容，不要把全文包在代码块里。
+公式：行内用 $...$，独立公式用 $$...$$ 且 $$ 各自独占一行；只用 LaTeX，不要用 \(...\) 和 \[...\]。
+公式内禁止 Markdown 转义：下标写 T_f 或 T_{f}，绝不要写成 T\_f；花括号 { } 必须成对出现，不要省略。
+多行公式用 \begin{aligned} … \end{aligned}，换行必须写两个反斜杠 \\，对齐用 &amp;；不要用 equation / align / array 环境，不要写 \label、\notag。
+公式里不要用中文全角标点，不要在公式里写中文说明（需要说明请放到公式外的正文）。
+公式必须完整输出，不要截断；不确定的符号宁可保留原样，也不要自行编造。</p>
           </div>
         </section>
 
@@ -76,10 +81,31 @@
             </select>
           </div>
 
+          <div class="field check-field">
+            <label class="check">
+              <input type="checkbox" id="silent-mode" />
+              <span>静默模式</span>
+            </label>
+            <span class="hint">不显示成功与进度提示，出错仍会提示</span>
+          </div>
+
+          <div class="field check-field">
+            <label class="check">
+              <input type="checkbox" id="auto-repair" checked />
+              <span>自动修复公式</span>
+            </label>
+            <span class="hint">修复 AI 输出里坏掉的 LaTeX（转义、丢括号、丢参数等），改动会列在下方</span>
+          </div>
+
           <button class="btn btn-primary" id="btn-convert" type="button">
             在 Word 中打开
           </button>
           <p class="status" id="status" role="status"></p>
+
+          <details class="math-report" id="math-report" hidden>
+            <summary><span id="math-report-summary">公式检查</span></summary>
+            <div class="math-report-body" id="math-report-body"></div>
+          </details>
 
           <details class="features">
             <summary>支持元素</summary>
@@ -91,6 +117,7 @@
               <li>表格（可选普通表格 / 三线表）</li>
               <li>引用块 / 分割线 / 超链接</li>
               <li>数学公式：$…$、$$…$$、\(…\)、\[…\] → Word 原生可编辑公式（OMML）</li>
+              <li>公式容错：自动修复坏掉的 LaTeX，改动与内容缺失列在「公式检查」里</li>
             </ul>
           </details>
         </section>
@@ -114,6 +141,7 @@
     <script src="vendor/mml2omml.xsl.js"></script>
     <script src="js/zip.js"></script>
     <script src="js/docx-builder.js"></script>
+    <script src="js/latex-repair.js"></script>
     <script src="js/converter.js"></script>
     <script src="js/math.js"></script>
     <script src="js/preview.js"></script>

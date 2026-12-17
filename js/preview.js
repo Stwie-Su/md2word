@@ -26,10 +26,27 @@
   var HEAD_SIZE = { h1: '16pt', h2: '14pt', h3: '13pt', h4: '12pt', h5: '11pt', h6: '11pt' };
 
   // ---- 公式渲染 ----
+  // 预览与「复制到 Word」都先过一遍 MD2MATH.solveTex，保证屏幕所见 = Word 所得
+  // （坏公式在预览里就已经是修复后的样子，而不是预览正常、导出乱码）。
+  function solve(tex, display) {
+    var t = String(tex || '').trim();
+    var M = global.MD2MATH;
+    if (M && typeof M.solveTex === 'function') {
+      try {
+        var s = M.solveTex(t, !!display);
+        if (s && s.tex) return s;
+      } catch (e) {
+        /* 引擎不可用时退回原文 */
+      }
+    }
+    return { tex: t, display: !!display, issues: [], ok: false, error: null };
+  }
+
   function katexMath(tex, display) {
+    var s = solve(tex, display);
     try {
-      return global.katex.renderToString(String(tex || '').trim(), {
-        displayMode: !!display,
+      return global.katex.renderToString(s.tex, {
+        displayMode: !!s.display,
         output: 'html',
         strict: false,
         throwOnError: false,
@@ -336,6 +353,16 @@
   }
 
   // ---- 对外 ----
+  // 每次渲染前统一设置修复开关并清空公式报告（报告由 math.js 累积，界面据此提示）
+  function prepareMath(opts) {
+    var M = global.MD2MATH;
+    if (!M) return;
+    if (opts && typeof opts.repairMath === 'boolean' && typeof M.setRepair === 'function') {
+      M.setRepair(opts.repairMath);
+    }
+    if (typeof M.resetReport === 'function') M.resetReport();
+  }
+
   function render(md, opts) {
     opts = opts || {};
     var inline = !!opts.inline;
@@ -362,20 +389,31 @@
 
   var API = {
     render: render,
-    toPreviewHtml: function (md) {
+    toPreviewHtml: function (md, opts) {
+      prepareMath(opts);
       return render(md, { inline: false, math: 'katex' });
     },
     // 复制到 Word：公式为 Word-HTML 形态的 OMML（可被 Word 导入为原生可编辑公式），
     // 样式全部内联。最外层 div 带 xmlns:m（Word-HTML 的 2004 omml 命名空间）；
     // 每个公式的最外层元素也各自再声明一次（见 wrapEquation）——实测声明在最外层 div 上
     // 对剪贴板导入不够，必须落在公式元素自身才能被 Word 认成原生公式。
-    toWordHtml: function (md, tableStyle) {
+    toWordHtml: function (md, tableStyle, opts) {
+      prepareMath(opts);
       var inner = render(md, { inline: true, math: 'omml-html', tableStyle: tableStyle || 'grid' });
       inner = inner.replace(/<p style="/g, '<p class=MsoNormal style="');
       return (
         '<div xmlns:m="' + OMML_NS_2004 + '" xmlns:w="urn:schemas-microsoft-com:office:word" ' +
         'class=WordSection1>' + inner + '</div>'
       );
+    },
+    // 异步版：先让公式引擎预渲染（JS XSLT 引擎是异步的），再走同步主流程
+    toWordHtmlAsync: async function (md, tableStyle, opts) {
+      var M = global.MD2MATH;
+      prepareMath(opts); // 先定好修复开关，再预渲染
+      if (M && typeof M.prewarm === 'function' && global.MD2DOCX && global.MD2DOCX.collectMath) {
+        await M.prewarm(global.MD2DOCX.collectMath(md));
+      }
+      return API.toWordHtml(md, tableStyle, opts);
     },
     ommlToWordHtml: ommlToWordHtml,
   };

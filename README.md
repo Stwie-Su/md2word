@@ -4,64 +4,33 @@
 
 ## 特性
 
-- 完全离线，无后端、无网络请求、无 npm 依赖、无构建步骤
-- 支持标题、加粗 / 斜体 / 行内代码、有序与无序列表（含嵌套）、代码块、表格、引用块、分割线、超链接
-- 表格可选普通表格（全框线）或三线表（顶线 + 表头下线 + 底线，无竖线）
-- 数学公式导出为 Word 原生可编辑公式（OMML），不是图片也不是文本
-- A4 纸面预览，所见即所得；也可把内容直接复制后粘贴进 Word
+- 完全离线：无后端、无网络请求、无 npm 依赖、无构建步骤
+- 标题、加粗 / 斜体 / 行内代码、列表（含嵌套）、代码块、表格、引用块、分割线、超链接
+- 表格可选普通表格（全框线）或三线表
+- 数学公式（`$…$`、`$$…$$`、`\(…\)`、`\[…\]`）导出为 Word 原生可编辑公式（OMML），不是图片也不是文本
+- **公式容错修复**：AI 输出的 LaTeX 经常在到达转换器之前就坏了（花括号连内容一起丢、`_` 被 Markdown 转义、`\\` 塌成 `\`、环境名丢失、命令缺参数……），工具会自动修复能确定还原的部分，把找不回来的内容用 `□` 标出，并在「公式检查」面板里逐条列出改了什么、丢了什么
+- **Markdown 级容错**：整篇被 ```` ```markdown ```` 包住会自动剥壳、```` ```math ```` 围栏转成公式块、`$$` 未闭合自动补齐、`$100 和 $200` 这类金额不会被当成公式
+- **双 XSLT 引擎**：Chrome 158 起已移除原生 `XSLTProcessor`，此时自动改用内置的纯 JS XSLT 引擎跑同一份 `MML2OMML.XSL`，两条路径输出逐字节一致（已用 Chrome 158 / Edge 158 实测比对）
+- A4 纸面预览，所见即所得
 - 中文字体：正文宋体、标题黑体、代码 Consolas
 
-## 使用方法
+## 使用
 
-双击 `md2word.html` 用浏览器打开即可。
+双击 `md2word.html` 用浏览器打开即可；浏览器对本地文件有限制时，改用 `python -m http.server 8080`，访问 `http://localhost:8080`。
 
-若浏览器对本地文件有限制，起一个静态服务：
+左侧粘贴 Markdown 或导入 `.md` / `.txt`，右侧填导出文件名、选表格样式，然后：
 
-```bash
-python -m http.server 8080
-# 访问 http://localhost:8080
-```
+- **在 Word 中打开**：生成 `.docx` 并下载，Word 通常会自动打开；
+- **复制到 Word**：把内容（含原生公式）写入剪贴板，在 Word 里 Ctrl+V 直接粘贴；
+- **预览**：按 A4 纸面查看排版效果，再点一次收起；
+- **自动修复公式**：默认开启。关掉后坏公式按原样交给 KaTeX，可能转换失败；偏好自动记住；
+- **静默模式**：勾选后不再显示成功与进度提示，出错仍会提示，偏好自动记住。
 
-步骤：左侧粘贴 Markdown 或点「选择文件」导入 `.md` / `.txt`，右侧填导出文件名、切换表格样式，然后：
+转换或复制后，右侧会出现「公式检查」面板：干净公式不占版面，只列出被自动修复 / 内容丢失 / 转换失败的公式，并给出「原文 → 修复后」对照。**内容丢失是源文本本身缺信息，工具只能标出来，救不回来**——这种情况请让 AI 重新输出，或对照面板手工补。
 
-- 点「在 Word 中打开」——生成 `.docx` 并开始下载，Word 通常会自动打开它（**公式是可双击编辑的原生公式**）；
-- 点「复制到 Word」——把内容（含原生公式）写进剪贴板，打开 Word 按 Ctrl+V 直接粘贴，适合不想下载文件时；
-- 点「预览」——下方按 A4 纸面显示排版效果，再点一次可收起。
+「复制提示词」按钮可复制一段提示词，贴给大模型，从源头减少坏公式。
 
-## 预览与复制
-
-预览按 A4 页面（210 × 297 mm）渲染，字体与缩进和导出的 `.docx` 一致，公式由 KaTeX 显示，仅用于查看效果。
-
-「复制到 Word」把内容以带内联样式的 HTML 写进剪贴板（Word 粘贴时不读外部 CSS，所以必须内联），
-粘进 Word 后标题、加粗、斜体、列表、表格都会保留，**公式也是可双击编辑的原生公式**。
-
-这里有一个必须注意的实现细节：复制走的是 `navigator.clipboard.write()` 写**字符串原始字节**，
-而不是把 DOM 节点交给 `document.execCommand('copy')`。因为浏览器在复制 DOM 时会解析并重新
-序列化 HTML，把 OMML 标签名小写化（`<m:oMathPara>` → `<m:omathpara>`）；而 Word 对这几个
-标签**大小写敏感**，小写之后公式会被拍平成一行普通文本（分数不再堆叠、上下标全部平掉）。
-写原始字节可以完整保留大小写，Word 才会把它建成原生公式。
-
-因此复制功能有两点前提：
-
-（1）页面需在安全上下文打开（双击 `file://` 或 `https`/`localhost` 都满足）；
-（2）复制动作由点击触发（浏览器要求用户手势）。
-
-若浏览器不支持或写入被拒绝，会自动降级为 `execCommand('copy')`：文字、表格、样式仍能粘过去，
-但公式会退化为文本，此时建议改用「在 Word 中打开」。
-
-另外界面上有「复制提示词」按钮，可把一段要求 AI 输出标准 Markdown 的提示词复制走，
-直接贴给大模型，能减少 `\(...\)` 之类不兼容写法。
-
-## 公式
-
-支持的定界符：`$…$`、`$$…$$`、`\(…\)`、`\[…\]`（后两种会自动归一化）。
-
-两条输出路径都给的是 Word 原生 OMML、可双击编辑：
-
-（1）「在 Word 中打开」→ `.docx` 内的 `<m:oMath>`；
-（2）「复制到 Word」→ 剪贴板里的 Word-HTML 形态 OMML（条件注释块 + `msEquation`）。
-
-如需 MathType，可在 Word 中用 MathType 插件对已有公式做转换。
+复制走 `navigator.clipboard.write()` 写入字符串原始字节——DOM 序列化会把 OMML 标签名小写化，公式就被拍平成文本；浏览器不支持时自动降级，公式退化为文本，此时请改用「在 Word 中打开」。
 
 ## 项目结构
 
@@ -69,20 +38,42 @@ python -m http.server 8080
 md2word.html          页面入口
 css/style.css         界面样式
 css/preview.css       A4 纸面预览样式
-js/app.js             前台交互
-js/converter.js       Markdown → OOXML
+js/app.js             前台交互（含公式检查面板）
+js/converter.js       Markdown → OOXML（含 Markdown 级容错）
 js/docx-builder.js    DOCX 部件组装
-js/math.js            LaTeX → MathML → OMML
+js/latex-repair.js    LaTeX 容错修复层（纯字符串，浏览器与 Node 通用）
+js/math.js            LaTeX → MathML → OMML（修复 + 按报错迭代 + 双 XSLT 引擎）
 js/preview.js         Markdown → HTML（屏幕预览 / 复制到 Word）
 js/zip.js             ZIP 写入器
-vendor/               marked、KaTeX（含 CSS 与字体）、MML2OMML.XSL（本地副本）
-LICENSE
+vendor/               marked、KaTeX（含 CSS 与字体）、MML2OMML.XSL（本地副本）、
+                      xslt-processor（仅在浏览器没有原生 XSLT 时按需加载）
+tests/                latex-repair.test.js（Node 单测）、e2e.html（浏览器端到端）
 ```
 
 ## 技术栈
 
-marked 解析 Markdown，KaTeX 输出 MathML，微软 `MML2OMML.XSL` 经浏览器 `XSLTProcessor` 转成 OMML，由自研 OOXML 构建器与极简 ZIP 写入器打包成 `.docx`。无构建步骤，无外部依赖。
+marked 解析 Markdown，KaTeX 输出 MathML，微软 `MML2OMML.XSL` 经 XSLT 1.0 转成 OMML，再由自研 OOXML 构建器与 ZIP 写入器打包成 `.docx`。
+
+XSLT 引擎有两条路径，优先用浏览器原生 `XSLTProcessor`；原生不可用时按需加载 `vendor/xslt-processor.global.js`（纯 JS XSLT 1.0）。JS 引擎是异步的，所以 `math.js` 提供 `prewarm()`：转换前先把全文公式渲染进缓存，转换器本体仍可同步遍历 token。
+
+原生路径还有两个已修的坑：① 必须在 XML 文档里跑（KaTeX 的 MathML 位于 HTML 文档，`\text{a b}` 里的空格会让 `transformToFragment` 返回 null）；② JS 引擎在「单行 mtable」上会把 `<m:mcPr><m:count>` 算成 1，需按实际列数改回。
+
+## 测试
+
+```bash
+node tests/latex-repair.test.js          # 修复层单测（43 条）
+```
+
+浏览器端到端（需要 Chrome / Edge）：
+
+```bash
+chrome --headless=new --virtual-time-budget=60000 --dump-dom tests/e2e.html
+```
+
+页面会把结果以 `E2E_JSON_BEGIN … E2E_JSON_END` 写进 DOM，对比 Chrome（JS 引擎）与 Edge（原生引擎）的输出可验证两条路径一致。
 
 ## License
 
-MIT，见 [LICENSE](LICENSE)。
+本项目 MIT，见 [LICENSE](LICENSE)。
+
+`vendor/xslt-processor.global.js` 是第三方库 [xslt-processor](https://github.com/DesignLiquido/xslt-processor) 的 UMD 构建，采用 **LGPL v3**，许可证全文见 `vendor/xslt-processor.LICENSE.txt`。若不接受 LGPL，可删除该文件——原生 XSLT 可用的浏览器（Edge、旧版 Chrome）不受影响。

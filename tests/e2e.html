@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>md2word e2e</title>
+  </head>
+  <body>
+    <!-- 用户实际遇到的损坏样例（花括号连内容一起丢失 + _ 被转义 + \\ 塌成 \） -->
+    <script type="text/plain" id="sample-damaged">
+## **1. 受热前表面边界条件**
+在试件受热前表面，外部激励热流、对流换热和辐射换热共同作用，表面能量平衡关系为：
+$$
+\begin\
+\overline\cdot\lambda\nabla T\_\
+=&q(X,t)+h\_(T\_-T\_)\\
+&+\varepsilon\_\sigma(T\_^4-T\_^4),\
+\end\
+$$
+其中，$h\_$ 表示试件前表面的对流换热系数，$T\_$ 表示环境空气温度。
+
+$$q\_(x,y)=\alpha_q\_(x,y)-q\_(x,y)$$
+
+价格是 $100 和 $200，不是公式。
+
+$$\frac1\sum\_$$
+</script>
+
+    <!-- 健康样例：必须一条都不被改 -->
+    <script type="text/plain" id="sample-healthy">
+$$
+E = \sum_p \sum_{n_t} \left[ T_m(p,n_t) - q(p,n_t)\psi(n_t) \right]^2
+$$
+
+$$
+\begin{aligned}
+q_{\mathrm{loss}}(X,t) &= h_f(T_f - T_a) + \varepsilon_f\sigma(T_f^4 - T_r^4)
+\end{aligned}
+$$
+
+行内 $\Delta T(z,t)$、$\sigma_T^2$。
+</script>
+
+    <!-- 公式语料：覆盖常见构造，用于比对「原生 XSLT」与「JS XSLT」两条路径的输出 -->
+    <script type="text/plain" id="sample-corpus">
+$$x^2 + y^2 = z^2$$
+$$\frac{a}{b} + \dfrac{c}{d} + \tfrac{e}{f}$$
+$$\sqrt{x} + \sqrt[3]{y}$$
+$$\sum_{i=1}^{n} x_i + \prod_{k=1}^{m} y_k + \int_0^1 f(x)\,\mathrm{d}x$$
+$$\overline{n}\cdot\lambda\nabla T_f + \vec{v} + \hat{x} + \tilde{y} + \dot{z}$$
+$$q_{\mathrm{loss}}(X,t) = h_f(T_f - T_a) + \varepsilon_f\sigma(T_f^4 - T_r^4)$$
+$$\begin{aligned}
+a &= b + c \\
+d &= e - f
+\end{aligned}$$
+$$\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix} \quad \begin{bmatrix} a & b \end{bmatrix}$$
+$$\begin{cases} x > 0, & y = 1 \\ x \le 0, & y = 2 \end{cases}$$
+$$\left( \frac{1}{2} \right) + \left[ \frac{a}{b} \right]^2$$
+$$\lim_{x \to 0} \frac{\sin x}{x} = 1$$
+$$\underbrace{x + y}_{z} + \overbrace{a + b}^{c}$$
+$$\binom{n}{k} = \frac{n!}{k!(n-k)!}$$
+$$\text{热流密度 } q \quad \mathrm{d}x \quad \mathbf{A}\mathbf{x}$$
+$$\eta_{\mathrm{loss}}(x,y) = \frac{q_{\mathrm{loss}}(x,y)}{q_{\mathrm{net}}(x,y)} \leq \eta_0$$
+$$E = \sum_p \sum_{n_t} \left[ T_m(p,n_t) - q(p,n_t)\psi(n_t) \right]^2$$
+$$\begin{array}{cc} a & b \\ c & d \end{array}$$
+行内：$\Delta T(z,t)$、$\sigma_T^2$、$T_f$、$q_{\mathrm{net}}$、$x \cdot y$。
+</script>
+
+    <!-- 复现截图里的问题：$ 内侧带空格导致行内公式没被转换 + 正文里孤立的 \ 行 -->
+    <script type="text/plain" id="sample-spacing">
+## 2. 后续截获热流密度还原与修复
+
+根据试件前表面的能量平衡关系，有：
+\
+$$
+q_{net}(x,y) = \alpha_{abs} q_{cap}(x,y) - q_{loss}(x,y),
+$$
+其中，$ \alpha_{abs} $ 表示试件前表面的辐射吸收率，$q_{loss}(x,y)$ 表示表面像元 $(x,y)$ 的等效散失热流密度。
+
+$$
+\
+q_{loss}^{max}(x,y) = h_{fr}\left[T(x,y,t_f) - T_{amb}\right] + \varepsilon_{fr}\sigma\left[T^4(x,y,t_f) - T_{rad}^4\right],
+$$
+
+成本 $50，利润是 $80。
+</script>
+
+    <pre id="out">pending</pre>
+
+    <script src="../vendor/marked.min.js"></script>
+    <script src="../vendor/katex.min.js"></script>
+    <script src="../vendor/mml2omml.xsl.js"></script>
+    <script src="../js/zip.js"></script>
+    <script src="../js/docx-builder.js"></script>
+    <script src="../js/latex-repair.js"></script>
+    <script src="../js/converter.js"></script>
+    <script src="../js/math.js"></script>
+    <script src="../js/preview.js"></script>
+    <script>
+      (async function () {
+        var out = document.getElementById('out');
+        try {
+          await MD2MATH.init();
+
+          async function run(id, repair) {
+            var md = document.getElementById(id).textContent;
+            var captured = null;
+            var real = DocxBuilder.buildDocx;
+            DocxBuilder.buildDocx = function (bodyXml) {
+              captured = bodyXml;
+              return new Uint8Array([1, 2, 3]);
+            };
+            var err = null;
+            var bytes = null;
+            try {
+              await MD2DOCX.convertToDocxAsync(md, { tableStyle: 'grid', repairMath: repair });
+            } catch (e) {
+              err = String(e && e.message ? e.message : e);
+            }
+            DocxBuilder.buildDocx = real;
+            try {
+              bytes = await MD2DOCX.convertToDocxAsync(md, { tableStyle: 'grid', repairMath: repair });
+            } catch (e2) {
+              err = String(e2 && e2.message ? e2.message : e2);
+            }
+            var xml = captured || '';
+            var hash = 0;
+            for (var hi = 0; hi < xml.length; hi++) {
+              hash = (hash * 31 + xml.charCodeAt(hi)) % 2147483647;
+            }
+            return {
+              error: err,
+              omath: (xml.match(/<m:oMath[ >]/g) || []).length,
+              omathPara: (xml.match(/<m:oMathPara[ >]/g) || []).length,
+              failedText: (xml.match(/\[公式转换失败/g) || []).length,
+              fallbackText: (xml.match(/\[公式:/g) || []).length,
+              literalDollar: (xml.match(/\$100|\$200/g) || []).length,
+              strayBackslash: (xml.match(/<w:t[^>]*>\\<\/w:t>/g) || []).length,
+              leftoverDollar: (xml.match(/<w:t[^>]*>[^<]*\$/g) || []).length,
+              docxBytes: bytes ? bytes.length : 0,
+              isZip: !!(bytes && bytes[0] === 0x50 && bytes[1] === 0x4b),
+              bodyLen: xml.length,
+              bodyHash: hash,
+              bodyHead: xml.slice(0, 300),
+              bodyFull: xml,
+              report: MD2MATH.getReport().map(function (r) {
+                return {
+                  i: r.index,
+                  ok: r.ok,
+                  changed: r.changed,
+                  lossy: r.lossy,
+                  degraded: r.degraded,
+                  original: r.original,
+                  final: r.final,
+                  error: r.error,
+                  issues: r.issues.map(function (x) {
+                    return x.severity + ':' + x.code;
+                  }),
+                };
+              }),
+            };
+          }
+
+          var res = {
+            mode: MD2MATH.mode(),
+            ready: MD2MATH.isReady(),
+            damaged: await run('sample-damaged', true),
+            damagedNoRepair: await run('sample-damaged', false),
+            healthy: await run('sample-healthy', true),
+            corpus: await run('sample-corpus', true),
+            spacing: await run('sample-spacing', true),
+          };
+          out.textContent = 'E2E_JSON_BEGIN' + JSON.stringify(res) + 'E2E_JSON_END';
+        } catch (e) {
+          out.textContent =
+            'E2E_JSON_BEGIN' + JSON.stringify({ fatal: String(e && e.message) }) + 'E2E_JSON_END';
+        }
+      })();
+    </script>
+  </body>
+</html>

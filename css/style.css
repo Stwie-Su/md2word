@@ -168,6 +168,29 @@ input[type="text"] {
   background: #fff;
 }
 
+/* 静默模式开关 */
+.check-field label.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.check-field input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.check-field .hint {
+  display: block;
+  margin-top: 2px;
+}
+
 .btn {
   border: 1px solid transparent;
   border-radius: 8px;
@@ -324,4 +347,106 @@ input[type="text"] {
 
 .features li {
   margin: 3px 0;
+}
+
+/* ---- 公式体检报告 ---- */
+.math-report {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+}
+
+.math-report summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.math-report-body {
+  margin-top: 8px;
+  max-height: 340px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.mr-item {
+  border-top: 1px dashed var(--border);
+  padding: 8px 0;
+}
+
+.mr-item:first-child {
+  border-top: none;
+}
+
+.mr-head {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.mr-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 10px;
+  margin-right: 5px;
+}
+
+.mr-badge.mr-fix {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.mr-badge.mr-loss {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.mr-badge.mr-fail {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.mr-code {
+  margin: 3px 0;
+  word-break: break-all;
+}
+
+.mr-label {
+  color: var(--muted);
+  margin-right: 6px;
+}
+
+.mr-code code {
+  font-family: Consolas, "Courier New", monospace;
+  background: #f5f7fa;
+  border: 1px solid var(--border);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.mr-issues {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.mr-li-loss {
+  color: #b45309;
+}
+
+.mr-li-fix {
+  color: #0369a1;
+}
+
+.mr-error {
+  color: #b91c1c;
+  margin-top: 4px;
+}
+
+.mr-clean {
+  color: var(--muted);
 }
